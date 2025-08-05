@@ -33,12 +33,12 @@ export default class DOMPostMorphRestorer {
   //      by storing the id of their previous sibling
   //   3) New elements are going to be put in the right place by morphdom during append.
   //      For prepend, we move them to the first position in the container
-  perform(){
-    let container = DOM.byId(this.containerId)
+  perform(rootDoc){
+    let container = DOM.byId(rootDoc, this.containerId)
     this.elementsToModify.forEach(elementToModify => {
       if(elementToModify.previousElementId){
-        maybe(document.getElementById(elementToModify.previousElementId), previousElem => {
-          maybe(document.getElementById(elementToModify.elementId), elem => {
+        maybe(rootDoc.getElementById(elementToModify.previousElementId), previousElem => {
+          maybe(rootDoc.getElementById(elementToModify.elementId), elem => {
             let isInRightPlace = elem.previousElementSibling && elem.previousElementSibling.id == previousElem.id
             if(!isInRightPlace){
               previousElem.insertAdjacentElement("afterend", elem)
@@ -47,7 +47,7 @@ export default class DOMPostMorphRestorer {
         })
       } else {
         // This is the first element in the container
-        maybe(document.getElementById(elementToModify.elementId), elem => {
+        maybe(rootDoc.getElementById(elementToModify.elementId), elem => {
           let isInRightPlace = elem.previousElementSibling == null
           if(!isInRightPlace){
             container.insertAdjacentElement("afterbegin", elem)
@@ -58,7 +58,7 @@ export default class DOMPostMorphRestorer {
 
     if(this.updateType == "prepend"){
       this.elementIdsToAdd.reverse().forEach(elemId => {
-        maybe(document.getElementById(elemId), elem => container.insertAdjacentElement("afterbegin", elem))
+        maybe(rootDoc.getElementById(elemId), elem => container.insertAdjacentElement("afterbegin", elem))
       })
     }
   }

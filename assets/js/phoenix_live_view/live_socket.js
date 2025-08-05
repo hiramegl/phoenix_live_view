@@ -72,6 +72,8 @@
  * @param {Object} [opts.localStorage] - An optional Storage compatible object
  * Useful for when LiveView won't have access to `localStorage`.
  * See `opts.sessionStorage` for examples.
+ * @param {string} [opts.rootSelector] - The optional CSS selector to scope which root LiveViews to connect.
+ * Useful when running multiple liveSockets, each connected to a different application.
 */
 
 import {
@@ -163,6 +165,9 @@ export default class LiveSocket {
     this.failsafeJitter = opts.failsafeJitter || FAILSAFE_JITTER
     this.localStorage = opts.localStorage || window.localStorage
     this.sessionStorage = opts.sessionStorage || window.sessionStorage
+    this.rootDoc = opts.rootSelector ?
+      document.getElementById(opts.rootSelector).shadowRoot :
+      document
     this.boundTopLevelEvents = false
     this.boundEventNames = new Set()
     this.serverCloseRef = null
@@ -362,10 +367,10 @@ export default class LiveSocket {
   joinDeadView(){
     let body = document.body
     if(body && !this.isPhxView(body) && !this.isPhxView(document.firstElementChild)){
-      let view = this.newRootView(body)
+      let view = this.newRootView(document, body)
       view.setHref(this.getHref())
       view.joinDead()
-      if(!this.main){ this.main = view }
+      if(!this.main && !this.rootDoc){ this.main = view }
       window.requestAnimationFrame(() => {
         view.execNewMounted()
         // restore scroll position when navigating from an external / non-live page
@@ -376,17 +381,20 @@ export default class LiveSocket {
 
   joinRootViews(){
     let rootsFound = false
-    DOM.all(document, `${PHX_VIEW_SELECTOR}:not([${PHX_PARENT_ID}])`, rootEl => {
-      if(!this.getRootById(rootEl.id)){
-        let view = this.newRootView(rootEl)
-        // stickies cannot be mounted at the router and therefore should not
-        // get a href set on them
-        if(!DOM.isPhxSticky(rootEl)){ view.setHref(this.getHref()) }
-        view.join()
-        if(rootEl.hasAttribute(PHX_MAIN)){ this.main = view }
-      }
-      rootsFound = true
-    })
+    DOM.all(
+      this.rootDoc,
+      `${PHX_VIEW_SELECTOR}:not([${PHX_PARENT_ID}])`,
+      rootEl => {
+        if(!this.getRootById(rootEl.id)){
+          let view = this.newRootView(this.rootDoc, rootEl)
+          // stickies cannot be mounted at the router and therefore should not
+          // get a href set on them
+          if(!DOM.isPhxSticky(rootEl)){ view.setHref(this.getHref()) }
+          view.join()
+          if(rootEl.hasAttribute(PHX_MAIN)){ this.main = view }
+        }
+        rootsFound = true
+      })
     return rootsFound
   }
 
@@ -400,7 +408,7 @@ export default class LiveSocket {
     const liveReferer = this.currentLocation.href
     this.outgoingMainEl = this.outgoingMainEl || this.main.el
 
-    const stickies = DOM.findPhxSticky(document) || []
+    const stickies = DOM.findPhxSticky(this.rootDoc) || []
     const removeEls = DOM.all(this.outgoingMainEl, `[${this.binding("remove")}]`)
       .filter(el => !DOM.isChildOfAny(el, stickies))
 
@@ -408,7 +416,7 @@ export default class LiveSocket {
     this.main.showLoader(this.loaderTimeout)
     this.main.destroy()
 
-    this.main = this.newRootView(newMainEl, flash, liveReferer)
+    this.main = this.newRootView(this.rootDoc, newMainEl, flash, liveReferer)
     this.main.setRedirect(href)
     this.transitionRemoves(removeEls)
     this.main.join((joinCount, onDone) => {
@@ -454,8 +462,8 @@ export default class LiveSocket {
 
   isPhxView(el){ return el.getAttribute && el.getAttribute(PHX_SESSION) !== null }
 
-  newRootView(el, flash, liveReferer){
-    let view = new View(el, this, null, flash, liveReferer)
+  newRootView(rootDoc, el, flash, liveReferer){
+    let view = new View(rootDoc, el, this, null, flash, liveReferer)
     this.roots[view.id] = view
     return view
   }
@@ -463,6 +471,7 @@ export default class LiveSocket {
   owner(childEl, callback){
     let view
     const closestViewEl = childEl.closest(PHX_VIEW_SELECTOR)
+    // if(!view && !this.rootSelector){ view = this.main } // HIRAM_TO_CHECK
     if(closestViewEl){
       // it can happen that we find a view that is already destroyed;
       // in that case we DO NOT want to fallback to the main element
@@ -502,8 +511,8 @@ export default class LiveSocket {
     }
   }
 
-  getActiveElement(){
-    return document.activeElement
+  getActiveElementOrNull(){
+    return this.rootDoc.activeElement
   }
 
   dropActiveElement(view){
@@ -519,8 +528,8 @@ export default class LiveSocket {
   }
 
   blurActiveElement(){
-    this.prevActive = this.getActiveElement()
-    if(this.prevActive !== document.body){ this.prevActive.blur() }
+    this.prevActive = this.getActiveElementOrNull()
+    if(this.prevActive && this.prevActive !== document.body){ this.prevActive.blur() }
   }
 
   bindTopLevelEvents({dead} = {}){
@@ -570,7 +579,7 @@ export default class LiveSocket {
       let dropTargetId = maybe(closestPhxBinding(e.target, this.binding(PHX_DROP_TARGET)), trueTarget => {
         return trueTarget.getAttribute(this.binding(PHX_DROP_TARGET))
       })
-      let dropTarget = dropTargetId && document.getElementById(dropTargetId)
+      let dropTarget = dropTargetId && this.rootDoc.getElementById(dropTargetId)
       let files = Array.from(e.dataTransfer.files || [])
       if(!dropTarget || dropTarget.disabled || files.length === 0 || !(dropTarget.files instanceof FileList)){ return }
 
@@ -631,7 +640,7 @@ export default class LiveSocket {
             })
           })
         } else {
-          DOM.all(document, `[${windowBinding}]`, el => {
+          DOM.all(this.rootDoc, `[${windowBinding}]`, el => {
             let phxEvent = el.getAttribute(windowBinding)
             this.debounce(el, e, browserEventName, () => {
               this.withinOwners(el, view => {
@@ -651,7 +660,7 @@ export default class LiveSocket {
 
   bindClick(eventName, bindingName){
     let click = this.binding(bindingName)
-    window.addEventListener(eventName, e => {
+    this.rootDoc.addEventListener(eventName, e => {
       let target = null
       // a synthetic click event (detail 0) will not have caused a mousedown event,
       // therefore the clickStartedAtTarget is stale
@@ -683,7 +692,7 @@ export default class LiveSocket {
 
   dispatchClickAway(e, clickStartedAt){
     let phxClickAway = this.binding("click-away")
-    DOM.all(document, `[${phxClickAway}]`, el => {
+    DOM.all(this.rootDoc, `[${phxClickAway}]`, el => {
       if(!(el.isSameNode(clickStartedAt) || el.contains(clickStartedAt))){
         this.withinOwners(el, view => {
           let phxEvent = el.getAttribute(phxClickAway)
@@ -805,7 +814,7 @@ export default class LiveSocket {
       type: "patch",
       id: this.main.id,
       position: this.currentHistoryPosition
-    }, href)
+    }, href, this.rootDoc)
 
     DOM.dispatchEvent(window, "phx:navigate", {detail: {patch: true, href, pop: false, direction: "forward"}})
     this.registerNewLocation(window.location)
@@ -837,7 +846,7 @@ export default class LiveSocket {
             id: this.main.id,
             scroll: scroll,
             position: this.currentHistoryPosition
-          }, href)
+          }, href, this.rootDoc)
 
           DOM.dispatchEvent(window, "phx:navigate", {detail: {href, patch: false, pop: false, direction: "forward"}})
           this.registerNewLocation(window.location)
@@ -969,7 +978,7 @@ export default class LiveSocket {
     let defaultThrottle = this.defaults.throttle.toString()
 
     this.withinOwners(el, view => {
-      let asyncFilter = () => !view.isDestroyed() && document.body.contains(el)
+      let asyncFilter = () => !view.isDestroyed() && (document.body.contains(el) || this.rootDoc.contains(el))
       DOM.debounce(el, event, phxDebounce, defaultDebounce, phxThrottle, defaultThrottle, asyncFilter, () => {
         callback()
       })

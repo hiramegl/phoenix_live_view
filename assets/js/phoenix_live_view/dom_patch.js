@@ -27,8 +27,9 @@ import DOMPostMorphRestorer from "./dom_post_morph_restorer"
 import morphdom from "morphdom"
 
 export default class DOMPatch {
-  constructor(view, container, id, html, streams, targetCID, opts={}){
+  constructor(view, rootDoc, container, id, html, streams, targetCID, opts={}){
     this.view = view
+    this.rootDoc = rootDoc
     this.liveSocket = view.liveSocket
     this.container = container
     this.id = id
@@ -73,7 +74,7 @@ export default class DOMPatch {
     let {view, liveSocket, html, container, targetContainer} = this
     if(this.isCIDPatch() && !targetContainer){ return }
 
-    let focused = liveSocket.getActiveElement()
+    let focused = liveSocket.getActiveElementOrNull()
     let {selectionStart, selectionEnd} = focused && DOM.hasSelectionRange(focused) ? focused : {}
     let phxUpdate = liveSocket.binding(PHX_UPDATE)
     let phxViewportTop = liveSocket.binding(PHX_VIEWPORT_TOP)
@@ -147,7 +148,7 @@ export default class DOMPatch {
           } else if(el instanceof HTMLVideoElement && el.autoplay){
             el.play()
           }
-          if(DOM.isNowTriggerFormExternal(el, phxTriggerExternal)){
+          if(DOM.isNowTriggerFormExternal(this.rootDoc, el, phxTriggerExternal)){
             externalFormTriggered = el
           }
 
@@ -170,7 +171,7 @@ export default class DOMPatch {
           return true
         },
         onElUpdated: (el) => {
-          if(DOM.isNowTriggerFormExternal(el, phxTriggerExternal)){
+          if(DOM.isNowTriggerFormExternal(this.rootDoc, el, phxTriggerExternal)){
             externalFormTriggered = el
           }
           updates.push(el)
@@ -320,10 +321,10 @@ export default class DOMPatch {
     })
 
     if(liveSocket.isDebugEnabled()){
-      detectDuplicateIds()
-      detectInvalidStreamInserts(this.streamInserts)
+      detectDuplicateIds(this.rootDoc)
+      detectInvalidStreamInserts(this.rootDoc, this.streamInserts)
       // warn if there are any inputs named "id"
-      Array.from(document.querySelectorAll("input[name=id]")).forEach(node => {
+      Array.from(this.rootDoc.querySelectorAll("input[name=id]")).forEach(node => {
         if(node.form){
           console.error("Detected an input with name=\"id\" inside a form! This will cause problems when patching the DOM.\n", node)
         }
@@ -332,12 +333,12 @@ export default class DOMPatch {
 
     if(appendPrependUpdates.length > 0){
       liveSocket.time("post-morph append/prepend restoration", () => {
-        appendPrependUpdates.forEach(update => update.perform())
+        appendPrependUpdates.forEach(update => update.perform(this.rootDoc))
       })
     }
 
-    liveSocket.silenceEvents(() => DOM.restoreFocus(focused, selectionStart, selectionEnd))
-    DOM.dispatchEvent(document, "phx:update")
+    liveSocket.silenceEvents(() => focused && DOM.restoreFocus(focused, selectionStart, selectionEnd))
+    DOM.dispatchEvent(this.rootDoc, "phx:update")
     added.forEach(el => this.trackAfter("added", el))
     updates.forEach(el => this.trackAfter("updated", el))
 

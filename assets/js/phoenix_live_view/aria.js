@@ -13,7 +13,7 @@ let ARIA = {
 
   attemptFocus(el, interactiveOnly){
     if(this.isFocusable(el, interactiveOnly)){ try { el.focus() } catch {} }
-    return !!document.activeElement && document.activeElement.isSameNode(el)
+    return !!el.getRootNode().activeElement && el.getRootNode().activeElement.isSameNode(el)
   },
 
   focusFirstInteractive(el){

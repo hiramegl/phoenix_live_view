@@ -28,9 +28,9 @@ export default class LiveUploader {
     callback(URL.createObjectURL(file))
   }
 
-  static hasUploadsInProgress(formEl){
+  static hasUploadsInProgress(rootDoc, formEl){
     let active = 0
-    DOM.findUploadInputs(formEl).forEach(input => {
+    DOM.findUploadInputs(rootDoc, formEl).forEach(input => {
       if(input.getAttribute(PHX_PREFLIGHTED_REFS) !== input.getAttribute(PHX_DONE_REFS)){
         active++
       }
@@ -79,8 +79,8 @@ export default class LiveUploader {
     }
   }
 
-  static activeFileInputs(formEl){
-    let fileInputs = DOM.findUploadInputs(formEl)
+  static activeFileInputs(rootDoc, formEl){
+    let fileInputs = DOM.findUploadInputs(rootDoc, formEl)
     return Array.from(fileInputs).filter(el => el.files && this.activeFiles(el).length > 0)
   }
 
@@ -88,8 +88,8 @@ export default class LiveUploader {
     return (DOM.private(input, "files") || []).filter(f => UploadEntry.isActive(input, f))
   }
 
-  static inputsAwaitingPreflight(formEl){
-    let fileInputs = DOM.findUploadInputs(formEl)
+  static inputsAwaitingPreflight(rootDoc, formEl){
+    let fileInputs = DOM.findUploadInputs(rootDoc, formEl)
     return Array.from(fileInputs).filter(input => this.filesAwaitingPreflight(input).length > 0)
   }
 

@@ -28,7 +28,7 @@ import {
 } from "./utils"
 
 let DOM = {
-  byId(id){ return document.getElementById(id) || logError(`no id found for ${id}`) },
+  byId(rootDoc, id){ return rootDoc.getElementById(id) || logError(`no id found for ${id}`) },
 
   removeClass(el, className){
     el.classList.remove(className)
@@ -51,9 +51,9 @@ let DOM = {
 
   isAutoUpload(inputEl){ return inputEl.hasAttribute("data-phx-auto-upload") },
 
-  findUploadInputs(node){
+  findUploadInputs(rootDoc, node){
     const formId = node.id
-    const inputsOutsideForm = this.all(document, `input[type="file"][${PHX_UPLOAD_REF}][form="${formId}"]`)
+    const inputsOutsideForm = this.all(rootDoc, `input[type="file"][${PHX_UPLOAD_REF}][form="${formId}"]`)
     return this.all(node, `input[type="file"][${PHX_UPLOAD_REF}]`).concat(inputsOutsideForm)
   },
 
@@ -210,17 +210,17 @@ let DOM = {
     }
   },
 
-  putTitle(str){
-    let titleEl = document.querySelector("title")
+  putTitle(rootDoc, str){
+    let titleEl = rootDoc.querySelector("title")
     if(titleEl){
       let {prefix, suffix, default: defaultTitle} = titleEl.dataset
       let isEmpty = typeof(str) !== "string" || str.trim() === ""
       if(isEmpty && typeof(defaultTitle) !== "string"){ return }
 
       let inner = isEmpty ? defaultTitle : str
-      document.title = `${prefix || ""}${inner || ""}${suffix || ""}`
+      rootDoc.title = `${prefix || ""}${inner || ""}${suffix || ""}`
     } else {
-      document.title = str
+      rootDoc.title = str
     }
   },
 
@@ -469,8 +469,9 @@ let DOM = {
 
   isTextualInput(el){ return FOCUSABLE_INPUTS.indexOf(el.type) >= 0 },
 
-  isNowTriggerFormExternal(el, phxTriggerExternal){
-    return el.getAttribute && el.getAttribute(phxTriggerExternal) !== null && document.body.contains(el)
+  isNowTriggerFormExternal(rootDoc, el, phxTriggerExternal){
+    const containsEl = (rootDoc === document ? rootDoc.body.contains(el) : rootDoc.contains(el))
+    return el.getAttribute && el.getAttribute(phxTriggerExternal) !== null && containsEl
   },
 
   cleanChildNodes(container, phxUpdate){

@@ -340,7 +340,7 @@ let JS = {
   filterToEls(liveSocket, sourceEl, {to}){
     let defaultQuery = () => {
       if(typeof(to) === "string"){
-        return document.querySelectorAll(to)
+        return sourceEl.getRootNode().querySelectorAll(to)
       } else if(to.closest){
         let toEl = sourceEl.closest(to.closest)
         return toEl ? [toEl] : []

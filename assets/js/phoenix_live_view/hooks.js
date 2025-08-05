@@ -33,7 +33,7 @@ let Hooks = {
   LiveImgPreview: {
     mounted(){
       this.ref = this.el.getAttribute("data-phx-entry-ref")
-      this.inputEl = document.getElementById(this.el.getAttribute(PHX_UPLOAD_REF))
+      this.inputEl = this.el.getRootNode().getElementById(this.el.getAttribute(PHX_UPLOAD_REF))
       LiveUploader.getEntryDataURL(this.inputEl, this.ref, url => {
         this.url = url
         this.el.src = url
@@ -67,6 +67,7 @@ let Hooks = {
           ARIA.focusFirst(this.el)
         }
       })
+      // if(!this.el.contains(this.el.getRootNode().activeElement)){ // HIRAM_TO_CHECK
       this.el.addEventListener("phx:show-end", () => this.el.focus())
       if(window.getComputedStyle(this.el).display !== "none"){
         ARIA.focusFirst(this.el)

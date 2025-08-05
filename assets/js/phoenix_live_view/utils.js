@@ -11,9 +11,9 @@ export let isCid = (cid) => {
   return type === "number" || (type === "string" && /^(0|[1-9]\d*)$/.test(cid))
 }
 
-export function detectDuplicateIds(){
+export function detectDuplicateIds(rootDoc){
   let ids = new Set()
-  let elems = document.querySelectorAll("*[id]")
+  let elems = rootDoc.querySelectorAll("*[id]")
   for(let i = 0, len = elems.length; i < len; i++){
     if(ids.has(elems[i].id)){
       console.error(`Multiple IDs detected: ${elems[i].id}. Ensure unique element ids.`)
@@ -23,10 +23,10 @@ export function detectDuplicateIds(){
   }
 }
 
-export function detectInvalidStreamInserts(inserts){
+export function detectInvalidStreamInserts(rootDoc, inserts){
   const errors = new Set()
   Object.keys(inserts).forEach((id) => {
-    const streamEl = document.getElementById(id)
+    const streamEl = rootDoc.getElementById(id)
     if(streamEl && streamEl.parentElement && streamEl.parentElement.getAttribute("phx-update") !== "stream"){
       errors.add(`The stream container with id "${streamEl.parentElement.id}" is missing the phx-update="stream" attribute. Ensure it is set for streams to work properly.`)
     }

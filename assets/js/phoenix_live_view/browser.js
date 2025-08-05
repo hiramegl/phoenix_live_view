@@ -22,7 +22,7 @@ let Browser = {
     history.replaceState(callback(history.state || {}), "", window.location.href)
   },
 
-  pushState(kind, meta, to){
+  pushState(kind, meta, to, rootDoc){
     if(this.canPushState()){
       if(to !== window.location.href){
         if(meta.type == "redirect" && meta.scroll){
@@ -40,7 +40,7 @@ let Browser = {
         // therefore we wait for the next frame (after the DOM patch) and only then try
         // to scroll to the hashEl
         window.requestAnimationFrame(() => {
-          let hashEl = this.getHashTargetEl(window.location.hash)
+          let hashEl = this.getHashTargetEl(window.location.hash, rootDoc)
   
           if(hashEl){
             hashEl.scrollIntoView()
@@ -74,10 +74,10 @@ let Browser = {
 
   localKey(namespace, subkey){ return `${namespace}-${subkey}` },
 
-  getHashTargetEl(maybeHash){
+  getHashTargetEl(maybeHash, rootDoc){
     let hash = maybeHash.toString().substring(1)
     if(hash === ""){ return }
-    return document.getElementById(hash) || document.querySelector(`a[name="${hash}"]`)
+    return rootDoc.getElementById(hash) || rootDoc.querySelector(`a[name="${hash}"]`)
   }
 }
 

@@ -145,13 +145,14 @@ export default class View {
     return liveViewEl ? DOM.private(liveViewEl, "view") : null
   }
 
-  constructor(el, liveSocket, parentView, flash, liveReferer){
+  constructor(rootDoc, el, liveSocket, parentView, flash, liveReferer){
     this.isDead = false
     this.liveSocket = liveSocket
     this.flash = flash
     this.parent = parentView
     this.root = parentView ? parentView.root : this
     this.el = el
+    this.rootDoc = rootDoc
     DOM.putPrivate(this.el, "view", this)
     this.id = this.el.id
     this.ref = 0
@@ -201,7 +202,7 @@ export default class View {
   connectParams(liveReferer){
     let params = this.liveSocket.params(this.el)
     let manifest =
-      DOM.all(document, `[${this.binding(PHX_TRACK_STATIC)}]`)
+      DOM.all(this.rootDoc, `[${this.binding(PHX_TRACK_STATIC)}]`)
         .map(node => node.src || node.href).filter(url => typeof (url) === "string")
 
     if(manifest.length > 0){ params["_track_static"] = manifest }
@@ -294,9 +295,10 @@ export default class View {
   //  * a CID (Component ID), then we first search the component's element in the DOM
   //  * a selector, then we search the selector in the DOM and call the callback
   //    for each element found with the corresponding owner view
-  withinTargets(phxTarget, callback, dom = document, viewEl){
+  withinTargets(phxTarget, callback, dom, viewEl){
     // in the form recovery case we search in a template fragment instead of
     // the real dom, therefore we optionally pass dom and viewEl
+    dom = dom || this.rootDoc
 
     if(phxTarget instanceof HTMLElement || phxTarget instanceof SVGElement){
       return this.liveSocket.owner(phxTarget, view => callback(view, phxTarget))
@@ -320,7 +322,7 @@ export default class View {
     this.log(type, () => ["", clone(rawDiff)])
     let {diff, reply, events, title} = Rendered.extract(rawDiff)
     callback({diff, reply, events})
-    if(typeof title === "string" || type == "mount"){ window.requestAnimationFrame(() => DOM.putTitle(title)) }
+    if(typeof title === "string" || type == "mount"){ window.requestAnimationFrame(() => DOM.putTitle(this.rootDoc, title)) }
   }
 
   onJoin(resp){
@@ -341,7 +343,7 @@ export default class View {
         type: "patch",
         id: this.id,
         position: this.liveSocket.currentHistoryPosition
-      })
+      }, undefined, this.rootDoc)
     }
 
     if(liveview_version !== this.liveSocket.version()){
@@ -363,7 +365,7 @@ export default class View {
   }
 
   dropPendingRefs(){
-    DOM.all(document, `[${PHX_REF_SRC}="${this.refSrc()}"]`, el => {
+    DOM.all(this.rootDoc, `[${PHX_REF_SRC}="${this.refSrc()}"]`, el => {
       el.removeAttribute(PHX_REF_LOADING)
       el.removeAttribute(PHX_REF_SRC)
       el.removeAttribute(PHX_REF_LOCK)
@@ -405,7 +407,7 @@ export default class View {
   }
 
   attachTrueDocEl(){
-    this.el = DOM.byId(this.id)
+    this.el = DOM.byId(this.rootDoc, this.id)
     this.el.setAttribute(PHX_ROOT_ID, this.root.id)
   }
 
@@ -436,7 +438,7 @@ export default class View {
 
   applyJoinPatch(live_patch, html, streams, events){
     this.attachTrueDocEl()
-    let patch = new DOMPatch(this, this.el, this.id, html, streams, null)
+    let patch = new DOMPatch(this, this.rootDoc, this.el, this.id, html, streams, null)
     patch.markPrunableContentForRemoval()
     this.performPatch(patch, false, true)
     this.joinNewChildren()
@@ -686,7 +688,7 @@ export default class View {
     } else if(!isEmpty(diff)){
       this.liveSocket.time("full patch complete", () => {
         let [html, streams] = this.renderContainer(diff, "update")
-        let patch = new DOMPatch(this, this.el, this.id, html, streams, null)
+        let patch = new DOMPatch(this, this.rootDoc, this.el, this.id, html, streams, null)
         phxChildrenAdded = this.performPatch(patch, true)
       })
     }
@@ -709,7 +711,7 @@ export default class View {
   componentPatch(diff, cid){
     if(isEmpty(diff)) return false
     let [html, streams] = this.rendered.componentToString(cid)
-    let patch = new DOMPatch(this, this.el, this.id, html, streams, cid)
+    let patch = new DOMPatch(this, this.rootDoc, this.el, this.id, html, streams, cid)
     let childrenAdded = this.performPatch(patch, true)
     return childrenAdded
   }
@@ -874,7 +876,7 @@ export default class View {
         this.log("error", () => [`giving up trying to mount after ${MAX_CHILD_JOIN_ATTEMPTS} tries`, resp])
         this.destroy()
       }
-      let trueChildEl = DOM.byId(this.el.id)
+      let trueChildEl = DOM.byId(this.rootDoc, this.el.id)
       if(trueChildEl){
         DOM.mergeAttrs(trueChildEl, this.el)
         this.displayError([PHX_LOADING_CLASS, PHX_ERROR_CLASS, PHX_SERVER_ERROR_CLASS])
@@ -995,14 +997,14 @@ export default class View {
 
     if(onlyEls){
       onlyEls = new Set(onlyEls)
-      DOM.all(document, selector, parent => {
+      DOM.all(this.rootDoc, selector, parent => {
         if(onlyEls && !onlyEls.has(parent)){ return }
         // undo any child refs within parent first
         DOM.all(parent, selector, child => this.undoElRef(child, ref, phxEvent))
         this.undoElRef(parent, ref, phxEvent)
       })
     } else {
-      DOM.all(document, selector, el => this.undoElRef(el, ref, phxEvent))
+      DOM.all(this.rootDoc, selector, el => this.undoElRef(el, ref, phxEvent))
     }
   }
 
@@ -1012,7 +1014,7 @@ export default class View {
     elRef.maybeUndo(ref, phxEvent, clonedTree => {
       // we need to perform a full patch on unlocked elements
       // to perform all the necessary logic (like calling updated for hooks, etc.)
-      let patch = new DOMPatch(this, el, this.id, clonedTree, [], null, {undoRef: ref})
+      let patch = new DOMPatch(this, this.rootDoc, el, this.id, clonedTree, [], null, {undoRef: ref})
       const phxChildrenAdded = this.performPatch(patch, true)
       DOM.all(el, `[${PHX_REF_SRC}="${this.refSrc()}"]`, child => this.undoElRef(child, ref, phxEvent))
       if(phxChildrenAdded){ this.joinNewChildren() }
@@ -1025,7 +1027,7 @@ export default class View {
     let newRef = this.ref++
     let disableWith = this.binding(PHX_DISABLE_WITH)
     if(opts.loading){
-      let loadingEls = DOM.all(document, opts.loading).map(el => {
+      let loadingEls = DOM.all(this.rootDoc, opts.loading).map(el => {
         return {el, lock: true, loading: true}
       })
       elements = elements.concat(loadingEls)
@@ -1333,17 +1335,17 @@ export default class View {
     // for phx-trigger-action
     DOM.putPrivate(formEl, "submitter", submitter)
     let cid = this.targetComponentID(formEl, targetCtx)
-    if(LiveUploader.hasUploadsInProgress(formEl)){
+    if(LiveUploader.hasUploadsInProgress(this.rootDoc, formEl)){
       let [ref, _els] = refGenerator()
       let push = () => this.pushFormSubmit(formEl, targetCtx, phxEvent, submitter, opts, onReply)
       return this.scheduleSubmit(formEl, ref, opts, push)
-    } else if(LiveUploader.inputsAwaitingPreflight(formEl).length > 0){
+    } else if(LiveUploader.inputsAwaitingPreflight(this.rootDoc, formEl).length > 0){
       let [ref, els] = refGenerator()
       let proxyRefGen = () => [ref, els, opts]
       this.uploadFiles(formEl, phxEvent, targetCtx, ref, cid, (_uploads) => {
         // if we still having pending preflights it means we have invalid entries
         // and the phx-submit cannot be completed
-        if(LiveUploader.inputsAwaitingPreflight(formEl).length > 0){
+        if(LiveUploader.inputsAwaitingPreflight(this.rootDoc, formEl).length > 0){
           return this.undoRefs(ref, phxEvent)
         }
         let meta = this.extractMeta(formEl, {}, opts.value)
@@ -1442,7 +1444,7 @@ export default class View {
 
   dispatchUploads(targetCtx, name, filesOrBlobs){
     let targetElement = this.targetCtxElement(targetCtx) || this.el
-    let inputs = DOM.findUploadInputs(targetElement).filter(el => el.name === name)
+    let inputs = DOM.findUploadInputs(this.rootDoc, targetElement).filter(el => el.name === name)
     if(inputs.length === 0){ logError(`no live file inputs found matching the name "${name}"`) }
     else if(inputs.length > 1){ logError(`duplicate live file inputs found matching the name "${name}"`) }
     else { DOM.dispatchEvent(inputs[0], PHX_TRACK_UPLOADS, {detail: {files: filesOrBlobs}}) }
