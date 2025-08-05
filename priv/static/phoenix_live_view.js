@@ -200,9 +200,9 @@ var LiveView = (() => {
     let type = typeof cid;
     return type === "number" || type === "string" && /^(0|[1-9]\d*)$/.test(cid);
   };
-  function detectDuplicateIds() {
+  function detectDuplicateIds(rootDoc) {
     let ids = /* @__PURE__ */ new Set();
-    let elems = document.querySelectorAll("*[id]");
+    let elems = rootDoc.querySelectorAll("*[id]");
     for (let i = 0, len = elems.length; i < len; i++) {
       if (ids.has(elems[i].id)) {
         console.error(`Multiple IDs detected: ${elems[i].id}. Ensure unique element ids.`);
@@ -211,10 +211,10 @@ var LiveView = (() => {
       }
     }
   }
-  function detectInvalidStreamInserts(inserts) {
+  function detectInvalidStreamInserts(rootDoc, inserts) {
     const errors = /* @__PURE__ */ new Set();
     Object.keys(inserts).forEach((id) => {
-      const streamEl = document.getElementById(id);
+      const streamEl = rootDoc.getElementById(id);
       if (streamEl && streamEl.parentElement && streamEl.parentElement.getAttribute("phx-update") !== "stream") {
         errors.add(`The stream container with id "${streamEl.parentElement.id}" is missing the phx-update="stream" attribute. Ensure it is set for streams to work properly.`);
       }
@@ -283,7 +283,7 @@ var LiveView = (() => {
       }
       history.replaceState(callback(history.state || {}), "", window.location.href);
     },
-    pushState(kind, meta, to) {
+    pushState(kind, meta, to, rootDoc) {
       if (this.canPushState()) {
         if (to !== window.location.href) {
           if (meta.type == "redirect" && meta.scroll) {
@@ -294,7 +294,7 @@ var LiveView = (() => {
           delete meta.scroll;
           history[kind + "State"](meta, "", to || null);
           window.requestAnimationFrame(() => {
-            let hashEl = this.getHashTargetEl(window.location.hash);
+            let hashEl = this.getHashTargetEl(window.location.hash, rootDoc);
             if (hashEl) {
               hashEl.scrollIntoView();
             } else if (meta.type === "redirect") {
@@ -325,20 +325,20 @@ var LiveView = (() => {
     localKey(namespace, subkey) {
       return `${namespace}-${subkey}`;
     },
-    getHashTargetEl(maybeHash) {
+    getHashTargetEl(maybeHash, rootDoc) {
       let hash = maybeHash.toString().substring(1);
       if (hash === "") {
         return;
       }
-      return document.getElementById(hash) || document.querySelector(`a[name="${hash}"]`);
+      return rootDoc.getElementById(hash) || rootDoc.querySelector(`a[name="${hash}"]`);
     }
   };
   var browser_default = Browser;
 
   // js/phoenix_live_view/dom.js
   var DOM = {
-    byId(id) {
-      return document.getElementById(id) || logError(`no id found for ${id}`);
+    byId(rootDoc, id) {
+      return rootDoc.getElementById(id) || logError(`no id found for ${id}`);
     },
     removeClass(el, className) {
       el.classList.remove(className);
@@ -364,9 +364,9 @@ var LiveView = (() => {
     isAutoUpload(inputEl) {
       return inputEl.hasAttribute("data-phx-auto-upload");
     },
-    findUploadInputs(node) {
+    findUploadInputs(rootDoc, node) {
       const formId = node.id;
-      const inputsOutsideForm = this.all(document, `input[type="file"][${PHX_UPLOAD_REF}][form="${formId}"]`);
+      const inputsOutsideForm = this.all(rootDoc, `input[type="file"][${PHX_UPLOAD_REF}][form="${formId}"]`);
       return this.all(node, `input[type="file"][${PHX_UPLOAD_REF}]`).concat(inputsOutsideForm);
     },
     findComponentNodeList(node, cid) {
@@ -506,8 +506,8 @@ var LiveView = (() => {
         target[PHX_PRIVATE] = source[PHX_PRIVATE];
       }
     },
-    putTitle(str) {
-      let titleEl = document.querySelector("title");
+    putTitle(rootDoc, str) {
+      let titleEl = rootDoc.querySelector("title");
       if (titleEl) {
         let { prefix, suffix, default: defaultTitle } = titleEl.dataset;
         let isEmpty2 = typeof str !== "string" || str.trim() === "";
@@ -515,9 +515,9 @@ var LiveView = (() => {
           return;
         }
         let inner = isEmpty2 ? defaultTitle : str;
-        document.title = `${prefix || ""}${inner || ""}${suffix || ""}`;
+        rootDoc.title = `${prefix || ""}${inner || ""}${suffix || ""}`;
       } else {
-        document.title = str;
+        rootDoc.title = str;
       }
     },
     debounce(el, event, phxDebounce, defaultDebounce, phxThrottle, defaultThrottle, asyncFilter, callback) {
@@ -756,8 +756,9 @@ var LiveView = (() => {
     isTextualInput(el) {
       return FOCUSABLE_INPUTS.indexOf(el.type) >= 0;
     },
-    isNowTriggerFormExternal(el, phxTriggerExternal) {
-      return el.getAttribute && el.getAttribute(phxTriggerExternal) !== null && document.body.contains(el);
+    isNowTriggerFormExternal(rootDoc, el, phxTriggerExternal) {
+      const containsEl = rootDoc === document ? rootDoc.body.contains(el) : rootDoc.contains(el);
+      return el.getAttribute && el.getAttribute(phxTriggerExternal) !== null && containsEl;
     },
     cleanChildNodes(container, phxUpdate) {
       if (DOM.isPhxUpdate(container, phxUpdate, ["append", "prepend", PHX_STREAM])) {
@@ -966,9 +967,9 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       let file = this.activeFiles(inputEl).find((file2) => this.genFileRef(file2) === ref);
       callback(URL.createObjectURL(file));
     }
-    static hasUploadsInProgress(formEl) {
+    static hasUploadsInProgress(rootDoc, formEl) {
       let active = 0;
-      dom_default.findUploadInputs(formEl).forEach((input) => {
+      dom_default.findUploadInputs(rootDoc, formEl).forEach((input) => {
         if (input.getAttribute(PHX_PREFLIGHTED_REFS) !== input.getAttribute(PHX_DONE_REFS)) {
           active++;
         }
@@ -1015,15 +1016,15 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
         dom_default.putPrivate(inputEl, "files", files);
       }
     }
-    static activeFileInputs(formEl) {
-      let fileInputs = dom_default.findUploadInputs(formEl);
+    static activeFileInputs(rootDoc, formEl) {
+      let fileInputs = dom_default.findUploadInputs(rootDoc, formEl);
       return Array.from(fileInputs).filter((el) => el.files && this.activeFiles(el).length > 0);
     }
     static activeFiles(input) {
       return (dom_default.private(input, "files") || []).filter((f) => UploadEntry.isActive(input, f));
     }
-    static inputsAwaitingPreflight(formEl) {
-      let fileInputs = dom_default.findUploadInputs(formEl);
+    static inputsAwaitingPreflight(rootDoc, formEl) {
+      let fileInputs = dom_default.findUploadInputs(rootDoc, formEl);
       return Array.from(fileInputs).filter((input) => this.filesAwaitingPreflight(input).length > 0);
     }
     static filesAwaitingPreflight(input) {
@@ -1095,7 +1096,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
         } catch (e) {
         }
       }
-      return !!document.activeElement && document.activeElement.isSameNode(el);
+      return !!el.getRootNode().activeElement && el.getRootNode().activeElement.isSameNode(el);
     },
     focusFirstInteractive(el) {
       let child = el.firstElementChild;
@@ -1156,7 +1157,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     LiveImgPreview: {
       mounted() {
         this.ref = this.el.getAttribute("data-phx-entry-ref");
-        this.inputEl = document.getElementById(this.el.getAttribute(PHX_UPLOAD_REF));
+        this.inputEl = this.el.getRootNode().getElementById(this.el.getAttribute(PHX_UPLOAD_REF));
         LiveUploader.getEntryDataURL(this.inputEl, this.ref, (url) => {
           this.url = url;
           this.el.src = url;
@@ -1481,12 +1482,12 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     //      by storing the id of their previous sibling
     //   3) New elements are going to be put in the right place by morphdom during append.
     //      For prepend, we move them to the first position in the container
-    perform() {
-      let container = dom_default.byId(this.containerId);
+    perform(rootDoc) {
+      let container = dom_default.byId(rootDoc, this.containerId);
       this.elementsToModify.forEach((elementToModify) => {
         if (elementToModify.previousElementId) {
-          maybe(document.getElementById(elementToModify.previousElementId), (previousElem) => {
-            maybe(document.getElementById(elementToModify.elementId), (elem) => {
+          maybe(rootDoc.getElementById(elementToModify.previousElementId), (previousElem) => {
+            maybe(rootDoc.getElementById(elementToModify.elementId), (elem) => {
               let isInRightPlace = elem.previousElementSibling && elem.previousElementSibling.id == previousElem.id;
               if (!isInRightPlace) {
                 previousElem.insertAdjacentElement("afterend", elem);
@@ -1494,7 +1495,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
             });
           });
         } else {
-          maybe(document.getElementById(elementToModify.elementId), (elem) => {
+          maybe(rootDoc.getElementById(elementToModify.elementId), (elem) => {
             let isInRightPlace = elem.previousElementSibling == null;
             if (!isInRightPlace) {
               container.insertAdjacentElement("afterbegin", elem);
@@ -1504,7 +1505,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       });
       if (this.updateType == "prepend") {
         this.elementIdsToAdd.reverse().forEach((elemId) => {
-          maybe(document.getElementById(elemId), (elem) => container.insertAdjacentElement("afterbegin", elem));
+          maybe(rootDoc.getElementById(elemId), (elem) => container.insertAdjacentElement("afterbegin", elem));
         });
       }
     }
@@ -2019,8 +2020,9 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
 
   // js/phoenix_live_view/dom_patch.js
   var DOMPatch = class {
-    constructor(view, container, id, html, streams, targetCID, opts = {}) {
+    constructor(view, rootDoc, container, id, html, streams, targetCID, opts = {}) {
       this.view = view;
+      this.rootDoc = rootDoc;
       this.liveSocket = view.liveSocket;
       this.container = container;
       this.id = id;
@@ -2070,7 +2072,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       if (this.isCIDPatch() && !targetContainer) {
         return;
       }
-      let focused = liveSocket.getActiveElement();
+      let focused = liveSocket.getActiveElementOrNull();
       let { selectionStart, selectionEnd } = focused && dom_default.hasSelectionRange(focused) ? focused : {};
       let phxUpdate = liveSocket.binding(PHX_UPDATE);
       let phxViewportTop = liveSocket.binding(PHX_VIEWPORT_TOP);
@@ -2142,7 +2144,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
             } else if (el instanceof HTMLVideoElement && el.autoplay) {
               el.play();
             }
-            if (dom_default.isNowTriggerFormExternal(el, phxTriggerExternal)) {
+            if (dom_default.isNowTriggerFormExternal(this.rootDoc, el, phxTriggerExternal)) {
               externalFormTriggered = el;
             }
             if (dom_default.isPhxChild(el) && view.ownsElement(el) || dom_default.isPhxSticky(el) && view.ownsElement(el.parentNode)) {
@@ -2167,7 +2169,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
             return true;
           },
           onElUpdated: (el) => {
-            if (dom_default.isNowTriggerFormExternal(el, phxTriggerExternal)) {
+            if (dom_default.isNowTriggerFormExternal(this.rootDoc, el, phxTriggerExternal)) {
               externalFormTriggered = el;
             }
             updates.push(el);
@@ -2291,9 +2293,9 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
         morph.call(this, targetContainer, html);
       });
       if (liveSocket.isDebugEnabled()) {
-        detectDuplicateIds();
-        detectInvalidStreamInserts(this.streamInserts);
-        Array.from(document.querySelectorAll("input[name=id]")).forEach((node) => {
+        detectDuplicateIds(this.rootDoc);
+        detectInvalidStreamInserts(this.rootDoc, this.streamInserts);
+        Array.from(this.rootDoc.querySelectorAll("input[name=id]")).forEach((node) => {
           if (node.form) {
             console.error('Detected an input with name="id" inside a form! This will cause problems when patching the DOM.\n', node);
           }
@@ -2301,11 +2303,11 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       }
       if (appendPrependUpdates.length > 0) {
         liveSocket.time("post-morph append/prepend restoration", () => {
-          appendPrependUpdates.forEach((update) => update.perform());
+          appendPrependUpdates.forEach((update) => update.perform(this.rootDoc));
         });
       }
-      liveSocket.silenceEvents(() => dom_default.restoreFocus(focused, selectionStart, selectionEnd));
-      dom_default.dispatchEvent(document, "phx:update");
+      liveSocket.silenceEvents(() => focused && dom_default.restoreFocus(focused, selectionStart, selectionEnd));
+      dom_default.dispatchEvent(this.rootDoc, "phx:update");
       added.forEach((el) => this.trackAfter("added", el));
       updates.forEach((el) => this.trackAfter("updated", el));
       this.transitionPendingRemoves();
@@ -3070,7 +3072,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     filterToEls(liveSocket, sourceEl, { to }) {
       let defaultQuery = () => {
         if (typeof to === "string") {
-          return document.querySelectorAll(to);
+          return sourceEl.getRootNode().querySelectorAll(to);
         } else if (to.closest) {
           let toEl = sourceEl.closest(to.closest);
           return toEl ? [toEl] : [];
@@ -3479,13 +3481,14 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       let liveViewEl = el.closest(PHX_VIEW_SELECTOR);
       return liveViewEl ? dom_default.private(liveViewEl, "view") : null;
     }
-    constructor(el, liveSocket, parentView, flash, liveReferer) {
+    constructor(rootDoc, el, liveSocket, parentView, flash, liveReferer) {
       this.isDead = false;
       this.liveSocket = liveSocket;
       this.flash = flash;
       this.parent = parentView;
       this.root = parentView ? parentView.root : this;
       this.el = el;
+      this.rootDoc = rootDoc;
       dom_default.putPrivate(this.el, "view", this);
       this.id = this.el.id;
       this.ref = 0;
@@ -3537,7 +3540,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     }
     connectParams(liveReferer) {
       let params = this.liveSocket.params(this.el);
-      let manifest = dom_default.all(document, `[${this.binding(PHX_TRACK_STATIC)}]`).map((node) => node.src || node.href).filter((url) => typeof url === "string");
+      let manifest = dom_default.all(this.rootDoc, `[${this.binding(PHX_TRACK_STATIC)}]`).map((node) => node.src || node.href).filter((url) => typeof url === "string");
       if (manifest.length > 0) {
         params["_track_static"] = manifest;
       }
@@ -3624,7 +3627,8 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     //  * a CID (Component ID), then we first search the component's element in the DOM
     //  * a selector, then we search the selector in the DOM and call the callback
     //    for each element found with the corresponding owner view
-    withinTargets(phxTarget, callback, dom = document, viewEl) {
+    withinTargets(phxTarget, callback, dom, viewEl) {
+      dom = dom || this.rootDoc;
       if (phxTarget instanceof HTMLElement || phxTarget instanceof SVGElement) {
         return this.liveSocket.owner(phxTarget, (view) => callback(view, phxTarget));
       }
@@ -3648,7 +3652,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       let { diff, reply, events, title } = Rendered.extract(rawDiff);
       callback({ diff, reply, events });
       if (typeof title === "string" || type == "mount") {
-        window.requestAnimationFrame(() => dom_default.putTitle(title));
+        window.requestAnimationFrame(() => dom_default.putTitle(this.rootDoc, title));
       }
     }
     onJoin(resp) {
@@ -3668,7 +3672,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
           type: "patch",
           id: this.id,
           position: this.liveSocket.currentHistoryPosition
-        });
+        }, void 0, this.rootDoc);
       }
       if (liveview_version !== this.liveSocket.version()) {
         console.error(`LiveView asset version mismatch. JavaScript version ${this.liveSocket.version()} vs. server ${liveview_version}. To avoid issues, please ensure that your assets use the same version as the server.`);
@@ -3686,7 +3690,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       });
     }
     dropPendingRefs() {
-      dom_default.all(document, `[${PHX_REF_SRC}="${this.refSrc()}"]`, (el) => {
+      dom_default.all(this.rootDoc, `[${PHX_REF_SRC}="${this.refSrc()}"]`, (el) => {
         el.removeAttribute(PHX_REF_LOADING);
         el.removeAttribute(PHX_REF_SRC);
         el.removeAttribute(PHX_REF_LOCK);
@@ -3720,7 +3724,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       }
     }
     attachTrueDocEl() {
-      this.el = dom_default.byId(this.id);
+      this.el = dom_default.byId(this.rootDoc, this.id);
       this.el.setAttribute(PHX_ROOT_ID, this.root.id);
     }
     // this is invoked for dead and live views, so we must filter by
@@ -3749,7 +3753,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     }
     applyJoinPatch(live_patch, html, streams, events) {
       this.attachTrueDocEl();
-      let patch = new DOMPatch(this, this.el, this.id, html, streams, null);
+      let patch = new DOMPatch(this, this.rootDoc, this.el, this.id, html, streams, null);
       patch.markPrunableContentForRemoval();
       this.performPatch(patch, false, true);
       this.joinNewChildren();
@@ -3961,7 +3965,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       } else if (!isEmpty(diff)) {
         this.liveSocket.time("full patch complete", () => {
           let [html, streams] = this.renderContainer(diff, "update");
-          let patch = new DOMPatch(this, this.el, this.id, html, streams, null);
+          let patch = new DOMPatch(this, this.rootDoc, this.el, this.id, html, streams, null);
           phxChildrenAdded = this.performPatch(patch, true);
         });
       }
@@ -3982,7 +3986,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       if (isEmpty(diff))
         return false;
       let [html, streams] = this.rendered.componentToString(cid);
-      let patch = new DOMPatch(this, this.el, this.id, html, streams, cid);
+      let patch = new DOMPatch(this, this.rootDoc, this.el, this.id, html, streams, cid);
       let childrenAdded = this.performPatch(patch, true);
       return childrenAdded;
     }
@@ -4136,7 +4140,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
           this.log("error", () => [`giving up trying to mount after ${MAX_CHILD_JOIN_ATTEMPTS} tries`, resp]);
           this.destroy();
         }
-        let trueChildEl = dom_default.byId(this.el.id);
+        let trueChildEl = dom_default.byId(this.rootDoc, this.el.id);
         if (trueChildEl) {
           dom_default.mergeAttrs(trueChildEl, this.el);
           this.displayError([PHX_LOADING_CLASS, PHX_ERROR_CLASS, PHX_SERVER_ERROR_CLASS]);
@@ -4264,7 +4268,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       let selector = `[${PHX_REF_SRC}="${this.refSrc()}"]`;
       if (onlyEls) {
         onlyEls = new Set(onlyEls);
-        dom_default.all(document, selector, (parent) => {
+        dom_default.all(this.rootDoc, selector, (parent) => {
           if (onlyEls && !onlyEls.has(parent)) {
             return;
           }
@@ -4272,13 +4276,13 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
           this.undoElRef(parent, ref, phxEvent);
         });
       } else {
-        dom_default.all(document, selector, (el) => this.undoElRef(el, ref, phxEvent));
+        dom_default.all(this.rootDoc, selector, (el) => this.undoElRef(el, ref, phxEvent));
       }
     }
     undoElRef(el, ref, phxEvent) {
       let elRef = new ElementRef(el);
       elRef.maybeUndo(ref, phxEvent, (clonedTree) => {
-        let patch = new DOMPatch(this, el, this.id, clonedTree, [], null, { undoRef: ref });
+        let patch = new DOMPatch(this, this.rootDoc, el, this.id, clonedTree, [], null, { undoRef: ref });
         const phxChildrenAdded = this.performPatch(patch, true);
         dom_default.all(el, `[${PHX_REF_SRC}="${this.refSrc()}"]`, (child) => this.undoElRef(child, ref, phxEvent));
         if (phxChildrenAdded) {
@@ -4293,7 +4297,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       let newRef = this.ref++;
       let disableWith = this.binding(PHX_DISABLE_WITH);
       if (opts.loading) {
-        let loadingEls = dom_default.all(document, opts.loading).map((el) => {
+        let loadingEls = dom_default.all(this.rootDoc, opts.loading).map((el) => {
           return { el, lock: true, loading: true };
         });
         elements = elements.concat(loadingEls);
@@ -4588,15 +4592,15 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       }));
       dom_default.putPrivate(formEl, "submitter", submitter);
       let cid = this.targetComponentID(formEl, targetCtx);
-      if (LiveUploader.hasUploadsInProgress(formEl)) {
+      if (LiveUploader.hasUploadsInProgress(this.rootDoc, formEl)) {
         let [ref, _els] = refGenerator();
         let push = () => this.pushFormSubmit(formEl, targetCtx, phxEvent, submitter, opts, onReply);
         return this.scheduleSubmit(formEl, ref, opts, push);
-      } else if (LiveUploader.inputsAwaitingPreflight(formEl).length > 0) {
+      } else if (LiveUploader.inputsAwaitingPreflight(this.rootDoc, formEl).length > 0) {
         let [ref, els] = refGenerator();
         let proxyRefGen = () => [ref, els, opts];
         this.uploadFiles(formEl, phxEvent, targetCtx, ref, cid, (_uploads) => {
-          if (LiveUploader.inputsAwaitingPreflight(formEl).length > 0) {
+          if (LiveUploader.inputsAwaitingPreflight(this.rootDoc, formEl).length > 0) {
             return this.undoRefs(ref, phxEvent);
           }
           let meta = this.extractMeta(formEl, {}, opts.value);
@@ -4682,7 +4686,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     }
     dispatchUploads(targetCtx, name, filesOrBlobs) {
       let targetElement = this.targetCtxElement(targetCtx) || this.el;
-      let inputs = dom_default.findUploadInputs(targetElement).filter((el) => el.name === name);
+      let inputs = dom_default.findUploadInputs(this.rootDoc, targetElement).filter((el) => el.name === name);
       if (inputs.length === 0) {
         logError(`no live file inputs found matching the name "${name}"`);
       } else if (inputs.length > 1) {
@@ -4855,6 +4859,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       this.failsafeJitter = opts.failsafeJitter || FAILSAFE_JITTER;
       this.localStorage = opts.localStorage || window.localStorage;
       this.sessionStorage = opts.sessionStorage || window.sessionStorage;
+      this.rootDoc = opts.rootSelector ? document.getElementById(opts.rootSelector).shadowRoot : document;
       this.boundTopLevelEvents = false;
       this.boundEventNames = /* @__PURE__ */ new Set();
       this.serverCloseRef = null;
@@ -5061,10 +5066,10 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     joinDeadView() {
       let body = document.body;
       if (body && !this.isPhxView(body) && !this.isPhxView(document.firstElementChild)) {
-        let view = this.newRootView(body);
+        let view = this.newRootView(document, body);
         view.setHref(this.getHref());
         view.joinDead();
-        if (!this.main) {
+        if (!this.main && !this.rootDoc) {
           this.main = view;
         }
         window.requestAnimationFrame(() => {
@@ -5076,19 +5081,23 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     }
     joinRootViews() {
       let rootsFound = false;
-      dom_default.all(document, `${PHX_VIEW_SELECTOR}:not([${PHX_PARENT_ID}])`, (rootEl) => {
-        if (!this.getRootById(rootEl.id)) {
-          let view = this.newRootView(rootEl);
-          if (!dom_default.isPhxSticky(rootEl)) {
-            view.setHref(this.getHref());
+      dom_default.all(
+        this.rootDoc,
+        `${PHX_VIEW_SELECTOR}:not([${PHX_PARENT_ID}])`,
+        (rootEl) => {
+          if (!this.getRootById(rootEl.id)) {
+            let view = this.newRootView(this.rootDoc, rootEl);
+            if (!dom_default.isPhxSticky(rootEl)) {
+              view.setHref(this.getHref());
+            }
+            view.join();
+            if (rootEl.hasAttribute(PHX_MAIN)) {
+              this.main = view;
+            }
           }
-          view.join();
-          if (rootEl.hasAttribute(PHX_MAIN)) {
-            this.main = view;
-          }
+          rootsFound = true;
         }
-        rootsFound = true;
-      });
+      );
       return rootsFound;
     }
     redirect(to, flash, reloadToken) {
@@ -5101,12 +5110,12 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     replaceMain(href, flash, callback = null, linkRef = this.setPendingLink(href)) {
       const liveReferer = this.currentLocation.href;
       this.outgoingMainEl = this.outgoingMainEl || this.main.el;
-      const stickies = dom_default.findPhxSticky(document) || [];
+      const stickies = dom_default.findPhxSticky(this.rootDoc) || [];
       const removeEls = dom_default.all(this.outgoingMainEl, `[${this.binding("remove")}]`).filter((el) => !dom_default.isChildOfAny(el, stickies));
       const newMainEl = dom_default.cloneNode(this.outgoingMainEl, "");
       this.main.showLoader(this.loaderTimeout);
       this.main.destroy();
-      this.main = this.newRootView(newMainEl, flash, liveReferer);
+      this.main = this.newRootView(this.rootDoc, newMainEl, flash, liveReferer);
       this.main.setRedirect(href);
       this.transitionRemoves(removeEls);
       this.main.join((joinCount, onDone) => {
@@ -5146,8 +5155,8 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     isPhxView(el) {
       return el.getAttribute && el.getAttribute(PHX_SESSION) !== null;
     }
-    newRootView(el, flash, liveReferer) {
-      let view = new View(el, this, null, flash, liveReferer);
+    newRootView(rootDoc, el, flash, liveReferer) {
+      let view = new View(rootDoc, el, this, null, flash, liveReferer);
       this.roots[view.id] = view;
       return view;
     }
@@ -5187,8 +5196,8 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
         root.destroyDescendent(el.id);
       }
     }
-    getActiveElement() {
-      return document.activeElement;
+    getActiveElementOrNull() {
+      return this.rootDoc.activeElement;
     }
     dropActiveElement(view) {
       if (this.prevActive && view.ownsElement(this.prevActive)) {
@@ -5201,8 +5210,8 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       }
     }
     blurActiveElement() {
-      this.prevActive = this.getActiveElement();
-      if (this.prevActive !== document.body) {
+      this.prevActive = this.getActiveElementOrNull();
+      if (this.prevActive && this.prevActive !== document.body) {
         this.prevActive.blur();
       }
     }
@@ -5259,7 +5268,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
         let dropTargetId = maybe(closestPhxBinding(e.target, this.binding(PHX_DROP_TARGET)), (trueTarget) => {
           return trueTarget.getAttribute(this.binding(PHX_DROP_TARGET));
         });
-        let dropTarget = dropTargetId && document.getElementById(dropTargetId);
+        let dropTarget = dropTargetId && this.rootDoc.getElementById(dropTargetId);
         let files = Array.from(e.dataTransfer.files || []);
         if (!dropTarget || dropTarget.disabled || files.length === 0 || !(dropTarget.files instanceof FileList)) {
           return;
@@ -5321,7 +5330,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
               });
             });
           } else {
-            dom_default.all(document, `[${windowBinding}]`, (el) => {
+            dom_default.all(this.rootDoc, `[${windowBinding}]`, (el) => {
               let phxEvent = el.getAttribute(windowBinding);
               this.debounce(el, e, browserEventName, () => {
                 this.withinOwners(el, (view) => {
@@ -5339,7 +5348,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     }
     bindClick(eventName, bindingName) {
       let click = this.binding(bindingName);
-      window.addEventListener(eventName, (e) => {
+      this.rootDoc.addEventListener(eventName, (e) => {
         let target = null;
         if (e.detail === 0)
           this.clickStartedAtTarget = e.target;
@@ -5369,7 +5378,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
     }
     dispatchClickAway(e, clickStartedAt) {
       let phxClickAway = this.binding("click-away");
-      dom_default.all(document, `[${phxClickAway}]`, (el) => {
+      dom_default.all(this.rootDoc, `[${phxClickAway}]`, (el) => {
         if (!(el.isSameNode(clickStartedAt) || el.contains(clickStartedAt))) {
           this.withinOwners(el, (view) => {
             let phxEvent = el.getAttribute(phxClickAway);
@@ -5484,7 +5493,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
         type: "patch",
         id: this.main.id,
         position: this.currentHistoryPosition
-      }, href);
+      }, href, this.rootDoc);
       dom_default.dispatchEvent(window, "phx:navigate", { detail: { patch: true, href, pop: false, direction: "forward" } });
       this.registerNewLocation(window.location);
     }
@@ -5512,7 +5521,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
               id: this.main.id,
               scroll,
               position: this.currentHistoryPosition
-            }, href);
+            }, href, this.rootDoc);
             dom_default.dispatchEvent(window, "phx:navigate", { detail: { href, patch: false, pop: false, direction: "forward" } });
             this.registerNewLocation(window.location);
           }
@@ -5632,7 +5641,7 @@ removing illegal node: "${(childNode.outerHTML || childNode.nodeValue).trim()}"
       let defaultDebounce = this.defaults.debounce.toString();
       let defaultThrottle = this.defaults.throttle.toString();
       this.withinOwners(el, (view) => {
-        let asyncFilter = () => !view.isDestroyed() && document.body.contains(el);
+        let asyncFilter = () => !view.isDestroyed() && (document.body.contains(el) || this.rootDoc.contains(el));
         dom_default.debounce(el, event, phxDebounce, defaultDebounce, phxThrottle, defaultThrottle, asyncFilter, () => {
           callback();
         });
